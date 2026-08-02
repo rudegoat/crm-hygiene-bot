@@ -1,10 +1,11 @@
 """Web demo: hygiene dashboard. Run audits and fixes from the browser."""
 import logging
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from app import config
+from app.ratelimit import RateLimited, check, client_id_from
 from app.runner import run
 
 logging.basicConfig(level=logging.INFO)
@@ -17,9 +18,15 @@ def health():
 
 
 @app.post("/run")
-def run_endpoint(payload: dict, x_webhook_secret: str = Header(default="")):
+def run_endpoint(payload: dict, request: Request,
+                 x_webhook_secret: str = Header(default="")):
     if config.WEBHOOK_SECRET and x_webhook_secret != config.WEBHOOK_SECRET:
         raise HTTPException(status_code=401, detail="invalid access key")
+    try:
+        check(client_id_from(request))   # a fix pass writes to a live CRM
+    except RateLimited as limited:
+        raise HTTPException(status_code=429, detail=str(limited),
+                            headers={"Retry-After": str(limited.retry_after)})
     dry_run = bool(payload.get("dry_run", True))
     limit = payload.get("limit") or 200
     return run(dry_run=dry_run, limit=int(limit))
