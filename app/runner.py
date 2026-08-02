@@ -7,6 +7,7 @@ import json
 import logging
 from dataclasses import asdict
 from datetime import datetime, timezone
+from pathlib import Path
 
 import httpx
 
@@ -25,6 +26,49 @@ def _log_change(entry: dict) -> None:
     config.AUDIT_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     with open(config.AUDIT_LOG_PATH, "a", encoding="utf-8") as f:
         f.write(json.dumps({"ts": datetime.now(timezone.utc).isoformat(), **entry}) + "\n")
+
+
+def write_snapshot(crm, findings: list[Finding]) -> str:
+    """Back up every record we're about to touch, before touching it.
+
+    HubSpot merges are irreversible. A hygiene bot without a pre-write
+    snapshot is a bot that can silently destroy a book of business, so a
+    fix pass refuses to run until this succeeds.
+    """
+    touched = {(f.object_type, f.record_id) for f in findings
+               if f.kind in ("normalize", "duplicate")}
+    touched |= {(f.object_type, f.merge_into) for f in findings if f.merge_into}
+    by_type = {"contacts": {r["id"]: r for r in crm.list_contacts()},
+               "companies": {r["id"]: r for r in crm.list_companies()}}
+    payload = {"ts": datetime.now(timezone.utc).isoformat(),
+               "records": [by_type[t][rid] for t, rid in touched
+                           if rid in by_type.get(t, {})]}
+    snap_dir = config.STATE_DIR / "snapshots"
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    path = snap_dir / f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}.json"
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    log.info("snapshot written: %s (%d records)", path, len(payload["records"]))
+    return str(path)
+
+
+def rollback(crm, snapshot_path: str) -> int:
+    """Restore field values from a snapshot.
+
+    Merges cannot be un-merged -- the deleted record id is gone -- but every
+    field value we overwrote can be put back, which is the damage that
+    actually matters in practice.
+    """
+    payload = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
+    restored = 0
+    for record in payload["records"]:
+        object_type = "contacts" if "email" in record else "companies"
+        props = {k: v for k, v in record.items() if k != "id"}
+        try:
+            crm.update(object_type, record["id"], props)
+            restored += 1
+        except Exception as exc:  # noqa: BLE001 -- a merged-away id is expected to fail
+            log.warning("could not restore %s: %s", record["id"], exc)
+    return restored
 
 
 def apply_fixes(crm, findings: list[Finding], dry_run: bool) -> dict:
@@ -104,14 +148,22 @@ def run(dry_run: bool = True, limit: int | None = None, crm=None) -> dict:
 
     findings = (audit_contacts(contacts) + audit_companies(companies)
                 + backfill_candidates(contacts, companies))
+
+    snapshot = ""
+    if not dry_run and findings:
+        snapshot = write_snapshot(crm, findings)   # no backup, no writes
+
     counts = apply_fixes(crm, findings, dry_run)
     report = build_report(len(contacts), len(companies), findings, counts, dry_run)
+    if snapshot:
+        report += f"\n_Pre-write snapshot: `{snapshot}` — restore with `--rollback`._\n"
 
     config.STATE_DIR.mkdir(parents=True, exist_ok=True)
     (config.STATE_DIR / "report.md").write_text(report, encoding="utf-8")
     send_slack_summary(findings, counts, dry_run)
     return {"contacts": len(contacts), "companies": len(companies),
-            "findings": len(findings), **counts, "report": report}
+            "findings": len(findings), **counts, "report": report,
+            "snapshot": snapshot}
 
 
 if __name__ == "__main__":
@@ -120,6 +172,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true", help="write changes (default: dry-run)")
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--rollback", metavar="SNAPSHOT",
+                        help="restore field values from a snapshot file")
     args = parser.parse_args()
-    result = run(dry_run=not args.apply, limit=args.limit)
-    print(result["report"])
+    if args.rollback:
+        print(f"restored {rollback(get_crm(), args.rollback)} records")
+    else:
+        result = run(dry_run=not args.apply, limit=args.limit)
+        print(result["report"])

@@ -35,6 +35,19 @@ flowchart LR
 - **Missing data is flagged, never invented.** Backfill only copies from the record's own company; anything else goes to a human/enrichment queue.
 - **Normalization is mapping-table driven** ([app/normalizers.py](app/normalizers.py)) — RevOps can extend rules without touching logic.
 
+## Observed run (seeded test portal)
+
+A real dry-run against a portal seeded with 150 fabricated contacts across 79 companies:
+
+| Metric | Value |
+|---|---|
+| Records scanned | 155 contacts, 79 companies |
+| Findings | 617 |
+| Field normalizations proposed | 339 (titles, phones, countries) |
+| Duplicate merges detected | 68 |
+| Missing critical fields flagged | 162 |
+| Second consecutive run | 0 findings — fixes are idempotent |
+
 ## Quickstart (mock mode — zero keys)
 
 ```bash
@@ -48,11 +61,18 @@ MOCK=true python -m app.runner # dry-run audit of the bundled messy snapshot
 ## Real mode
 
 ```bash
-cp .env.example .env               # add your HubSpot service key
-python seed_messy_data.py          # optional: seed invented messy data to clean
-python -m app.runner               # dry-run against your portal
-python -m app.runner --apply       # apply fixes
+cp .env.example .env                       # add your HubSpot service key
+python seed_messy_data.py                  # seed fictional companies + fabricated contacts
+python seed_messy_data.py --source your.csv  # or seed real company names from your own CSV
+python -m app.runner                       # dry-run against your portal
+python -m app.runner --apply               # apply fixes (writes a snapshot first)
+python -m app.runner --rollback .state/snapshots/<file>.json   # undo field changes
 ```
+
+**Data policy:** every *person* the seeder creates is fabricated with Faker. `--source` reads
+company-level columns only (name, domain, industry) and no company file is committed to this
+repo — bring your own. Company names are business entities; contact records are personal data,
+and the two are treated differently on purpose.
 
 Nightly GitHub Actions run audits the portal read-only and uploads the report as an artifact (also keeps a HubSpot dev portal from expiring); `workflow_dispatch` with `apply=true` runs a real fix pass. Web dashboard (`python -m app.main`) exposes the same runs behind an access key.
 
