@@ -1,0 +1,37 @@
+name: nightly-hygiene
+
+on:
+  schedule:
+    - cron: "17 2 * * *"   # 02:17 UTC nightly
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply fixes (false = dry-run)"
+        default: "false"
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      # Scheduled runs audit the real portal read-only (also keeps the
+      # HubSpot test account alive). Manual dispatch can apply fixes.
+      - name: Run hygiene
+        env:
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ "${{ github.event.inputs.apply }}" = "true" ]; then
+            python -m app.runner --apply
+          else
+            python -m app.runner
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hygiene-report
+          path: .state/report.md

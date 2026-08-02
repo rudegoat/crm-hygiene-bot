@@ -1,0 +1,104 @@
+"""Web demo: hygiene dashboard. Run audits and fixes from the browser."""
+import logging
+
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import HTMLResponse
+
+from app import config
+from app.runner import run
+
+logging.basicConfig(level=logging.INFO)
+app = FastAPI(title="crm-hygiene-bot", version="1.0.0")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "mock": config.MOCK}
+
+
+@app.post("/run")
+def run_endpoint(payload: dict, x_webhook_secret: str = Header(default="")):
+    if config.WEBHOOK_SECRET and x_webhook_secret != config.WEBHOOK_SECRET:
+        raise HTTPException(status_code=401, detail="invalid access key")
+    dry_run = bool(payload.get("dry_run", True))
+    limit = payload.get("limit") or 200
+    return run(dry_run=dry_run, limit=int(limit))
+
+
+PAGE = """<!doctype html>
+<html><head><title>CRM Hygiene Bot — live demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+ :root{--ink:#16232e;--mut:#5c6b78;--line:#dde4ea;--brand:#1f4e5f;--bad:#b3392e}
+ *{box-sizing:border-box}
+ body{font-family:system-ui,sans-serif;background:#f2f5f7;color:var(--ink);margin:0;
+      padding:2.5rem 1rem;display:flex;flex-direction:column;align-items:center;gap:1.25rem}
+ .card{background:#fff;border:1px solid var(--line);border-radius:12px;
+       box-shadow:0 2px 10px rgba(22,35,46,.06);padding:1.75rem;width:100%;max-width:760px}
+ h1{font-size:1.25rem;margin:0 0 .25rem}
+ .sub{color:var(--mut);font-size:.85rem;margin:0 0 1.25rem}
+ .row{display:flex;gap:.75rem;flex-wrap:wrap}
+ button{padding:.7rem 1.1rem;border:0;border-radius:8px;background:var(--brand);
+        color:#fff;font:inherit;font-weight:600;cursor:pointer}
+ button.ghost{background:#eaf1f4;color:var(--brand)}
+ button:disabled{opacity:.6;cursor:wait}
+ .stats{display:flex;gap:1.5rem;margin:1rem 0;flex-wrap:wrap}
+ .stat b{font-size:1.6rem;display:block}
+ .stat span{color:var(--mut);font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+ pre{background:#f7f9fa;border:1px solid var(--line);border-radius:8px;padding:1rem;
+     overflow-x:auto;font-size:.8rem;white-space:pre-wrap}
+ .err{color:var(--bad);font-weight:600}
+</style></head><body>
+<div class="card">
+ <h1>CRM Hygiene Bot</h1>
+ <p class="sub">Audits the CRM for duplicates, format violations, and missing critical
+ fields — then fixes what's safe to fix, with a full before/after audit trail.
+ Nightly in production; on demand here.</p>
+ <div class="row">
+  <button id="dry" class="ghost">Run audit (dry-run)</button>
+  <button id="fix">Run fix pass</button>
+ </div>
+</div>
+<div class="card" id="result" style="display:none"></div>
+<script>
+const out = document.getElementById('result');
+async function go(dry){
+  const btns=[...document.querySelectorAll('button')];
+  btns.forEach(b=>b.disabled=true);
+  out.style.display='block';
+  out.innerHTML='<p class="sub">Scanning portal, matching duplicates, checking formats…</p>';
+  try{
+    const key=new URLSearchParams(location.search).get('key')||'';
+    const res=await fetch('/run',{method:'POST',
+      headers:{'Content-Type':'application/json','X-Webhook-Secret':key},
+      body:JSON.stringify({dry_run:dry})});
+    const d=await res.json();
+    if(!res.ok){out.innerHTML='<p class="err">'+(res.status===401?'Access key missing or invalid.':JSON.stringify(d.detail))+'</p>';}
+    else{
+      out.innerHTML=
+       '<div class="stats">'+
+        '<div class="stat"><b>'+d.contacts+'</b><span>contacts scanned</span></div>'+
+        '<div class="stat"><b>'+d.companies+'</b><span>companies scanned</span></div>'+
+        '<div class="stat"><b>'+d.normalized+'</b><span>fields normalized</span></div>'+
+        '<div class="stat"><b>'+d.merged+'</b><span>dupes merged</span></div>'+
+        '<div class="stat"><b>'+d.skipped_missing+'</b><span>flagged missing</span></div>'+
+       '</div><pre>'+d.report.replace(/</g,'&lt;')+'</pre>';
+    }
+  }catch(e){out.innerHTML='<p class="err">'+e+'</p>';}
+  btns.forEach(b=>b.disabled=false);
+}
+document.getElementById('dry').onclick=()=>go(true);
+document.getElementById('fix').onclick=()=>{
+  if(confirm('Apply fixes to the CRM? Merges cannot be undone.')) go(false);
+};
+</script></body></html>"""
+
+
+@app.get("/", response_class=HTMLResponse)
+def page():
+    return PAGE
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8001)
