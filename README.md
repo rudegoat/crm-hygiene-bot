@@ -4,7 +4,7 @@
 
 Nightly CRM data-quality bot for HubSpot: detects and merges duplicates, normalizes titles/phones/countries, backfills gaps from sibling records — every change written to an audit trail.
 
-> 🌐 **Live demo:** _URL after deploy_ · 🎥 **Demo video:** _Loom coming soon_
+> 🌐 **Live demo:** [crm-hygiene-bot-one.vercel.app](https://crm-hygiene-bot-one.vercel.app) · 🎥 **Demo video:** _Loom coming soon_
 
 ## The problem
 
