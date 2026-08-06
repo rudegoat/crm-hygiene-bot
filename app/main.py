@@ -52,9 +52,24 @@ PAGE = """<!doctype html>
  .stats{display:flex;gap:1.5rem;margin:1rem 0;flex-wrap:wrap}
  .stat b{font-size:1.6rem;display:block}
  .stat span{color:var(--mut);font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
- pre{background:#f7f9fa;border:1px solid var(--line);border-radius:8px;padding:1rem;
-     overflow-x:auto;font-size:.8rem;white-space:pre-wrap}
  .err{color:var(--bad);font-weight:600}
+ .report{font-size:.86rem;line-height:1.5}
+ .report h1{font-size:1.05rem;margin:0 0 .2rem}
+ .report h2{font-size:.92rem;color:var(--brand);margin:1.4rem 0 .4rem;
+            padding-bottom:.2rem;border-bottom:1px solid var(--line)}
+ .report em{color:var(--mut);font-style:normal;font-size:.8rem}
+ .report ul{margin:.4rem 0;padding-left:1.2rem}
+ .report li{margin:.25rem 0}
+ .tablewrap{max-height:340px;overflow:auto;border:1px solid var(--line);
+            border-radius:8px;margin:.5rem 0}
+ .report table{width:100%;border-collapse:collapse;font-size:.8rem}
+ .report th{position:sticky;top:0;background:#f2f5f7;text-align:left;
+            padding:.45rem .55rem;border-bottom:1px solid var(--line);
+            font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+ .report td{padding:.4rem .55rem;border-bottom:1px solid #eef2f4;
+            font-variant-numeric:tabular-nums}
+ .report tr:last-child td{border-bottom:0}
+ .report code{background:#eef2f4;padding:.05rem .3rem;border-radius:4px}
 </style></head><body>
 <div class="card">
  <h1>CRM Hygiene Bot</h1>
@@ -95,6 +110,50 @@ function keyBanner(){
   document.body.insertBefore(b,document.body.firstChild);
 }
 document.addEventListener('DOMContentLoaded',keyBanner);
+/* The bot emits a Markdown report; render it rather than dumping the source.
+   Line-oriented so tables, headings and lists can be mixed freely. */
+function md(src){
+  const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const inline=s=>esc(s).replace(/\\*\\*(.+?)\\*\\*/g,'<b>$1</b>')
+                        .replace(/`(.+?)`/g,'<code>$1</code>')
+                        .replace(/^_(.+)_$/,'<em>$1</em>');
+  const cells=l=>l.replace(/^\\||\\|$/g,'').split('|').map(c=>c.trim());
+  const isSep=l=>/^\\|[\\s:|-]+\\|?$/.test(l);
+  const lines=src.split('\\n');
+  const out=[];let i=0,list=false;
+  const closeList=()=>{if(list){out.push('</ul>');list=false;}};
+  while(i<lines.length){
+    const line=lines[i].trim();
+    if(!line){closeList();i++;continue;}
+    if(line.startsWith('|')){                       /* table block */
+      closeList();
+      const rows=[];
+      while(i<lines.length && lines[i].trim().startsWith('|')){
+        if(!isSep(lines[i].trim())) rows.push(cells(lines[i].trim()));
+        i++;
+      }
+      if(rows.length){
+        const head=rows.shift();
+        out.push('<div class="tablewrap"><table><thead><tr>'+
+          head.map(h=>'<th>'+inline(h)+'</th>').join('')+'</tr></thead><tbody>'+
+          rows.map(r=>'<tr>'+r.map(c=>'<td>'+inline(c)+'</td>').join('')+'</tr>').join('')+
+          '</tbody></table></div>');
+      }
+      continue;
+    }
+    let m;
+    if((m=line.match(/^#\\s+(.*)$/))){closeList();out.push('<h1>'+inline(m[1])+'</h1>');}
+    else if((m=line.match(/^##+\\s*(.*)$/))){closeList();out.push('<h2>'+inline(m[1])+'</h2>');}
+    else if((m=line.match(/^[-*]\\s+(.*)$/))){
+      if(!list){out.push('<ul>');list=true;}
+      out.push('<li>'+inline(m[1])+'</li>');
+    }
+    else{closeList();out.push('<p>'+inline(line)+'</p>');}
+    i++;
+  }
+  closeList();
+  return out.join('');
+}
 const out = document.getElementById('result');
 async function go(dry){
   const btns=[...document.querySelectorAll('button')];
@@ -116,7 +175,7 @@ async function go(dry){
         '<div class="stat"><b>'+d.normalized+'</b><span>fields normalized</span></div>'+
         '<div class="stat"><b>'+d.merged+'</b><span>dupes merged</span></div>'+
         '<div class="stat"><b>'+d.skipped_missing+'</b><span>flagged missing</span></div>'+
-       '</div><pre>'+d.report.replace(/</g,'&lt;')+'</pre>';
+       '</div><div class="report">'+md(d.report)+'</div>';
     }
   }catch(e){out.innerHTML='<p class="err">'+e+'</p>';}
   btns.forEach(b=>b.disabled=false);
