@@ -74,6 +74,32 @@ class Seeder:
                                     headers={"Authorization": f"Bearer {token}"},
                                     timeout=60)
 
+    def archive_contacts_at(self, domains: set[str]) -> int:
+        """Remove previously seeded contacts so the mess can be recreated.
+
+        A hygiene demo is only repeatable if you can put the mess back: once
+        the bot merges and normalizes, there is nothing left to show. Scoped
+        strictly to the domains this seeder used, so nothing else is touched.
+        """
+        removed = 0
+        for domain in domains:
+            while True:
+                found = self._client.post("/crm/v3/objects/contacts/search", json={
+                    "filterGroups": [{"filters": [{
+                        "propertyName": "email", "operator": "CONTAINS_TOKEN",
+                        "value": f"*@{domain}"}]}],
+                    "properties": ["email"], "limit": 100}).json()
+                ids = [r["id"] for r in found.get("results", [])]
+                if not ids:
+                    break
+                resp = self._client.post("/crm/v3/objects/contacts/batch/archive",
+                                         json={"inputs": [{"id": i} for i in ids]})
+                if resp.status_code >= 400:
+                    print(f"  archive failed: {resp.text[:120]}", file=sys.stderr)
+                    break
+                removed += len(ids)
+        return removed
+
     def batch_create(self, object_type: str, records: list[dict]) -> int:
         """Batch create, falling back to per-record creates on conflict.
 
@@ -104,12 +130,19 @@ def main() -> None:
     parser.add_argument("--source", help="CSV of real companies (never committed)")
     parser.add_argument("--contacts", type=int, default=150)
     parser.add_argument("--companies", type=int, default=25)
+    parser.add_argument("--reset", action="store_true",
+                        help="archive previously seeded contacts first, so the "
+                             "mess is recreated from scratch (repeatable demos)")
     args = parser.parse_args()
 
     companies = load_companies(args.source, args.companies)
     if not companies:
         sys.exit("no companies loaded")
     seeder = Seeder(config.HUBSPOT_TOKEN)
+
+    if args.reset:
+        removed = seeder.archive_contacts_at({domain for _, domain, _ in companies})
+        print(f"reset: archived {removed} previously seeded contacts")
 
     company_records = []
     for name, domain, industry in companies:
