@@ -37,16 +37,17 @@ flowchart LR
 
 ## Observed run (seeded test portal)
 
-A real dry-run against a portal seeded with 150 fabricated contacts across 79 companies:
+A real dry-run against a seeded portal:
 
 | Metric | Value |
 |---|---|
-| Records scanned | 155 contacts, 79 companies |
-| Findings | 617 |
-| Field normalizations proposed | 339 (titles, phones, countries) |
-| Duplicate merges detected | 68 |
-| Missing critical fields flagged | 162 |
+| Records scanned | 168 contacts, 168 companies |
+| Findings | 876 |
+| Field normalizations proposed | 341 (titles, phones, countries) |
+| Duplicate merges detected | 147 |
+| Missing critical fields flagged | 288 |
 | Second consecutive run | 0 findings — fixes are idempotent |
+| Dry-run writes | none, ever — a snapshot is only taken when a fix pass runs |
 
 ## Quickstart (mock mode — zero keys)
 
@@ -67,7 +68,12 @@ python seed_messy_data.py --source your.csv  # or seed real company names from y
 python -m app.runner                       # dry-run against your portal
 python -m app.runner --apply               # apply fixes (writes a snapshot first)
 python -m app.runner --rollback .state/snapshots/<file>.json   # undo field changes
+python seed_messy_data.py --source your.csv --reset            # recreate the mess for another demo
 ```
+
+`--reset` archives previously seeded contacts before re-seeding. A hygiene demo is
+only repeatable if the mess can be put back: after a fix pass there is nothing left
+to find, which is the point but makes the second demo empty.
 
 **Data policy:** every *person* the seeder creates is fabricated with Faker. `--source` reads
 company-level columns only (name, domain, industry) and no company file is committed to this
