@@ -15,17 +15,26 @@ This bot treats data quality as an automated nightly job instead of a quarterly 
 ## What it does
 
 ```mermaid
-flowchart LR
-    A[Nightly cron /\non-demand run] --> B[Full portal scan\ncontacts + companies]
-    B --> C{Audit}
-    C --> D[Duplicates\nemail + fuzzy name/company]
-    C --> E[Format violations\ntitle, phone, country]
-    C --> F[Missing critical fields]
-    D --> G[Merge via native API\nmost-complete record survives]
-    E --> H[Normalize via mapping tables]
-    F --> I[Flag for review / backfill\nfrom sibling records]
-    G & H & I --> J[(audit_log.jsonl\nbefore/after + rule)]
-    J --> K[report.md + Slack summary]
+flowchart TD
+    A["Nightly cron<br/>or on-demand run"] --> SCAN["Paginate the whole portal<br/>contacts + companies"]
+
+    SCAN --> AUDIT{"Audit - reads only"}
+    AUDIT --> D["Duplicates<br/>email, then fuzzy name + company"]
+    AUDIT --> F["Format violations<br/>titles, phones, countries"]
+    AUDIT --> M["Missing critical fields"]
+    D & F & M --> FIND["Findings"]
+
+    FIND --> MODE{"Was --apply passed?"}
+    MODE -->|"no - the default"| REPORT
+    MODE -->|yes| SNAP["Snapshot every record<br/>about to be touched"]
+
+    SNAP --> MERGE["Merge duplicates<br/>most complete record survives"]
+    SNAP --> NORM["Normalize via mapping tables"]
+    SNAP --> BACK["Backfill from the record's own company"]
+    MERGE & NORM & BACK --> LOG[("audit_log.jsonl<br/>record, field, before, after, rule")]
+
+    LOG --> REPORT["report.md + Slack summary"]
+    SNAP -.->|"--rollback"| RESTORE["Restore overwritten field values"]
 ```
 
 - **Dry-run by default.** `python -m app.runner` audits and reports without touching a record; `--apply` writes.
@@ -81,6 +90,24 @@ repo — bring your own. Company names are business entities; contact records ar
 and the two are treated differently on purpose.
 
 Nightly GitHub Actions run audits the portal read-only and uploads the report as an artifact (also keeps a HubSpot dev portal from expiring); `workflow_dispatch` with `apply=true` runs a real fix pass. Web dashboard (`python -m app.main`) exposes the same runs behind an access key.
+
+## Tools and APIs used
+
+| Layer | What |
+|---|---|
+| CRM | HubSpot CRM API v3 — paginated reads, batch create, native merge endpoint, associations |
+| Messaging | Slack Incoming Webhooks |
+| Test data | Faker — every seeded person is fabricated |
+| Key libraries | httpx, rapidfuzz (duplicate detection), tenacity (retry with backoff), python-dotenv |
+| Language / runtime | Python 3.11+, FastAPI, Uvicorn |
+| Hosting | Vercel serverless functions |
+| CI | GitHub Actions (tests on push, scheduled health check) |
+| Testing | pytest — full suite runs offline with no API keys |
+| Scheduling | GitHub Actions cron for the nightly audit |
+
+No LLM is used here either. Duplicate detection and normalization are
+deterministic on purpose: a data-quality bot has to be explainable and
+repeatable, and an audit trail is worth more than cleverness.
 
 ## License
 
