@@ -70,6 +70,19 @@ PAGE = """<!doctype html>
             font-variant-numeric:tabular-nums}
  .report tr:last-child td{border-bottom:0}
  .report code{background:#eef2f4;padding:.05rem .3rem;border-radius:4px}
+
+ .stack{margin-top:.2rem}
+ .stack h2{font-size:.95rem;margin:0 0 .15rem}
+ .stack .grp{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin:.55rem 0}
+ .stack .lbl{font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;
+             color:var(--mut);min-width:96px}
+ .tag{display:inline-block;border-radius:6px;padding:.2rem .55rem;font-size:.75rem;
+      font-weight:600;border:1px solid var(--line);background:#fbfcfd;color:var(--ink)}
+ .tag.api{background:#eaf1f4;border-color:#cfe0e6;color:var(--brand)}
+ .tag.ai{background:#f3ecfa;border-color:#e0d0f0;color:#5b3d8a}
+ .tag.py{background:#eef5ee;border-color:#d3e6d3;color:#2c6b3f}
+ .stack .note{font-size:.78rem;color:var(--mut);margin:.7rem 0 0;line-height:1.5}
+ .stack a{color:var(--brand)}
 </style></head><body>
 <div class="card">
  <h1>CRM Hygiene Bot</h1>
@@ -82,6 +95,13 @@ PAGE = """<!doctype html>
  </div>
 </div>
 <div class="card" id="result" style="display:none"></div>
+<div class="card stack">
+ <h2>Built with</h2>
+ <div class="grp"><span class="lbl">Runtime</span><span class="tag py">Python 3.12</span><span class="tag py">FastAPI</span><span class="tag py">Vercel serverless</span></div><div class="grp"><span class="lbl">CRM</span><span class="tag api">HubSpot CRM API v3</span><span class="tag api">native merge endpoint</span><span class="tag api">batch create</span></div><div class="grp"><span class="lbl">Messaging</span><span class="tag api">Slack webhooks</span></div><div class="grp"><span class="lbl">Scheduling</span><span class="tag api">GitHub Actions cron</span></div><div class="grp"><span class="lbl">Libraries</span><span class="tag py">httpx</span><span class="tag py">rapidfuzz</span><span class="tag py">tenacity</span><span class="tag py">Faker</span><span class="tag py">pytest</span></div>
+ <p class="note">No LLM here either - duplicate detection and normalization are deterministic, because a data-quality bot has to be explainable and repeatable &middot;
+ <a href="https://github.com/rudegoat/crm-hygiene-bot" target="_blank" rel="noopener">Source on GitHub</a></p>
+</div>
+
 <script>
 /* Access key handling.
    Accept ?key=... once, remember it in localStorage, then strip it from the
