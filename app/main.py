@@ -2,38 +2,29 @@
 import logging
 
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import config
 from app.ratelimit import RateLimited, check, client_id_from
 from app.runner import run
 
 logging.basicConfig(level=logging.INFO)
-app = FastAPI(title="crm-hygiene-bot", version="1.0.0")
 
 
-@app.get("/health")
-def health():
-    return {"status": "ok", "mock": config.MOCK}
-
-
-@app.post("/run")
-def run_endpoint(payload: dict, request: Request,
-                 x_webhook_secret: str = Header(default="")):
-    if config.WEBHOOK_SECRET and x_webhook_secret != config.WEBHOOK_SECRET:
-        raise HTTPException(status_code=401, detail="invalid access key")
-    try:
-        check(client_id_from(request))   # a fix pass writes to a live CRM
-    except RateLimited as limited:
-        raise HTTPException(status_code=429, detail=str(limited),
-                            headers={"Retry-After": str(limited.retry_after)})
-    dry_run = bool(payload.get("dry_run", True))
-    limit = payload.get("limit") or 200
-    return run(dry_run=dry_run, limit=int(limit))
+def _wants_html(request: Request) -> bool:
+    """Browser page loads ask for text/html. API clients get JSON errors."""
+    accept = request.headers.get("accept", "")
+    if "text/html" not in accept:
+        return False
+    html_at = accept.find("text/html")
+    json_at = accept.find("application/json")
+    return json_at == -1 or html_at < json_at
 
 
 PAGE = """<!doctype html>
-<html><head><title>CRM Hygiene Bot — live demo</title>
+<html><head><title>CRM Hygiene Bot — live demo on demo data</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
  :root{--ink:#16232e;--mut:#5c6b78;--line:#dde4ea;--brand:#1f4e5f;--bad:#b3392e}
@@ -83,15 +74,35 @@ PAGE = """<!doctype html>
  .tag.py{background:#eef5ee;border-color:#d3e6d3;color:#2c6b3f}
  .stack .note{font-size:.78rem;color:var(--mut);margin:.7rem 0 0;line-height:1.5}
  .stack a{color:var(--brand)}
+ .outcome{font-weight:600;font-size:1.02rem;line-height:1.45;margin:0 0 .85rem}
+ .keybar{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin:0 0 .85rem}
+ .keybar input{flex:1 1 180px;min-width:160px;padding:.65rem .75rem;border:1px solid var(--line);
+               border-radius:8px;font:inherit;color:var(--ink);background:#fff}
+ .keybar input.bad{border-color:var(--bad);outline:2px solid rgba(179,57,46,.15)}
+ .lock{font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+       border-radius:6px;padding:.4rem .6rem;border:1px solid var(--line)}
+ .lock.on{background:#eef5ee;border-color:#d3e6d3;color:#2c6b3f}
+ .lock.off{background:#fff6e5;border-color:#f0c775;color:#6b4e00}
+ .keyhint{font-size:.8rem;color:var(--mut)}
+ .keyhint a{color:var(--brand)}
+ .keymsg{color:var(--bad);font-size:.85rem;font-weight:600;margin:0 0 .85rem}
 </style></head><body>
-<div class="card">
+<div class="card" id="access">
+ <p class="outcome">Audits and fixes CRM duplicates, titles, phones, countries, and missing fields. On demo data: 168 contacts, 168 companies, 876 findings — 341 field normalizations, 147 duplicate merges, 288 missing critical fields.</p>
  <h1>CRM Hygiene Bot</h1>
  <p class="sub">Audits the CRM for duplicates, format violations, and missing critical
  fields — then fixes what's safe to fix, with a full before/after audit trail.
- Nightly in production; on demand here.</p>
+ Live demo instance on demo data (invented contacts, real HubSpot API).</p>
+ <form id="keyform" class="keybar" autocomplete="off">
+  <span id="lockstate" class="lock off">Locked</span>
+  <input id="keyinput" type="password" placeholder="Demo access key" aria-label="Demo access key" autocomplete="off" spellcheck="false">
+  <button id="savekey" type="submit">Save key</button>
+  <span class="keyhint">No key? Request access: <a href="mailto:surajsantlaniwork@gmail.com">surajsantlaniwork@gmail.com</a></span>
+ </form>
+ <p id="keymsg" class="keymsg" hidden></p>
  <div class="row">
-  <button id="dry" class="ghost">Run audit (dry-run)</button>
-  <button id="fix">Run fix pass</button>
+  <button id="dry" class="ghost" type="button">Run audit (dry-run)</button>
+  <button id="fix" type="button">Run fix pass</button>
  </div>
 </div>
 <div class="card" id="result" style="display:none"></div>
@@ -107,29 +118,47 @@ PAGE = """<!doctype html>
    Accept ?key=... once, remember it in localStorage, then strip it from the
    URL so a live access key never sits in the address bar during a screen
    share. Every later visit reads it from storage, so refreshing or typing
-   the bare domain keeps working. */
+   the bare domain keeps working. The field on this page writes that same key. */
 const KEY_STORE='gtm_demo_key';
 (function(){
   const p=new URLSearchParams(location.search).get('key');
-  if(p){localStorage.setItem(KEY_STORE,p);history.replaceState({},'',location.pathname);}
+  if(p){localStorage.setItem(KEY_STORE,p.trim());history.replaceState({},'',location.pathname);}
 })();
-function demoKey(){return localStorage.getItem(KEY_STORE)||'';}
-function promptForKey(){
-  const k=prompt('Demo access key (stored in this browser only):','');
-  if(k){localStorage.setItem(KEY_STORE,k.trim());location.reload();}
+function demoKey(){return (localStorage.getItem(KEY_STORE)||'').trim();}
+function renderKeyState(){
+  const locked=!demoKey();
+  const badge=document.getElementById('lockstate');
+  badge.textContent=locked?'Locked':'Unlocked';
+  badge.className='lock '+(locked?'off':'on');
+  const input=document.getElementById('keyinput');
+  if(locked) input.value='';
+  else if(!input.value) input.value=demoKey();
 }
-function keyBanner(){
-  if(demoKey())return;
-  const b=document.createElement('div');
-  b.style.cssText='background:#fff6e5;border:1px solid #f0c775;border-radius:10px;'+
-    'padding:.9rem 1.1rem;max-width:880px;width:100%;font-size:.88rem;color:#6b4e00';
-  b.innerHTML='This demo is access-key gated so strangers cannot spend its vendor credits. '+
-    '<button style="margin-left:.6rem;padding:.35rem .8rem;border:0;border-radius:6px;'+
-    'background:#1f4e5f;color:#fff;font:inherit;font-weight:600;cursor:pointer" '+
-    'onclick="promptForKey()">Enter key</button>';
-  document.body.insertBefore(b,document.body.firstChild);
+function clearKeyError(){
+  document.getElementById('keyinput').classList.remove('bad');
+  const msg=document.getElementById('keymsg');
+  msg.hidden=true;
+  msg.textContent='';
 }
-document.addEventListener('DOMContentLoaded',keyBanner);
+function saveKey(){
+  const input=document.getElementById('keyinput');
+  const k=(input.value||'').trim();
+  if(k) localStorage.setItem(KEY_STORE,k);
+  else localStorage.removeItem(KEY_STORE);
+  clearKeyError();
+  renderKeyState();
+}
+function showKeyError(){
+  const input=document.getElementById('keyinput');
+  const msg=document.getElementById('keymsg');
+  input.classList.add('bad');
+  msg.hidden=false;
+  msg.textContent='The access key was missing or not accepted. Enter it here and click Save key, then try again.';
+  document.getElementById('access').scrollIntoView({block:'center'});
+  input.focus();
+}
+document.getElementById('keyform').addEventListener('submit',function(e){e.preventDefault();saveKey();});
+renderKeyState();
 /* The bot emits a Markdown report; render it rather than dumping the source.
    Line-oriented so tables, headings and lists can be mixed freely. */
 function md(src){
@@ -176,8 +205,9 @@ function md(src){
 }
 const out = document.getElementById('result');
 async function go(dry){
-  const btns=[...document.querySelectorAll('button')];
+  const btns=[document.getElementById('dry'),document.getElementById('fix')];
   btns.forEach(b=>b.disabled=true);
+  clearKeyError();
   out.style.display='block';
   out.innerHTML='<p class="sub">Scanning portal, matching duplicates, checking formats…</p>';
   try{
@@ -186,7 +216,14 @@ async function go(dry){
       headers:{'Content-Type':'application/json','X-Webhook-Secret':key},
       body:JSON.stringify({dry_run:dry})});
     const d=await res.json();
-    if(!res.ok){out.innerHTML='<p class="err">'+(res.status===401?'Access key missing or invalid.':JSON.stringify(d.detail))+'</p>';}
+    if(!res.ok){
+      if(res.status===401){
+        showKeyError();
+        out.innerHTML='<p class="err">The access key was missing or not accepted. Enter it in the access key field above and click Save key, then try again.</p>';
+      }else{
+        out.innerHTML='<p class="err">'+JSON.stringify(d.detail)+'</p>';
+      }
+    }
     else{
       out.innerHTML=
        '<div class="stats">'+
@@ -207,9 +244,74 @@ document.getElementById('fix').onclick=()=>{
 </script></body></html>"""
 
 
-@app.get("/", response_class=HTMLResponse)
-def page():
-    return PAGE
+NOT_FOUND_PAGE = """<!doctype html>
+<html><head><title>Page not found — CRM Hygiene Bot</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+ :root{--ink:#16232e;--mut:#5c6b78;--line:#dde4ea;--brand:#1f4e5f}
+ *{box-sizing:border-box}
+ body{font-family:system-ui,sans-serif;background:#f2f5f7;color:var(--ink);margin:0;
+      padding:2.5rem 1rem;display:flex;justify-content:center}
+ .card{background:#fff;border:1px solid var(--line);border-radius:12px;
+       box-shadow:0 2px 10px rgba(22,35,46,.06);padding:1.75rem;width:100%;max-width:760px}
+ h1{font-size:1.25rem;margin:0 0 .25rem}
+ .sub{color:var(--mut);font-size:.85rem;margin:0 0 1.25rem;line-height:1.5}
+ a.btn{display:inline-block;padding:.7rem 1.1rem;border-radius:8px;background:var(--brand);
+       color:#fff;font-weight:600;text-decoration:none}
+</style></head><body>
+<div class="card">
+ <h1>Page not found</h1>
+ <p class="sub">That address isn't part of this demo. The hygiene dashboard lives on the home page.</p>
+ <a class="btn" href="/">Back to the demo</a>
+</div>
+</body></html>"""
+
+
+def create_app() -> FastAPI:
+    """App factory. Docs routes exist only when ENABLE_API_DOCS is set."""
+    docs_on = config.ENABLE_API_DOCS
+    application = FastAPI(
+        title="crm-hygiene-bot",
+        version="1.0.0",
+        docs_url="/docs" if docs_on else None,
+        redoc_url="/redoc" if docs_on else None,
+        openapi_url="/openapi.json" if docs_on else None,
+    )
+
+    @application.get("/health")
+    def health():
+        return {"status": "ok", "mock": config.MOCK}
+
+    @application.post("/run")
+    def run_endpoint(payload: dict, request: Request,
+                     x_webhook_secret: str = Header(default="")):
+        if config.WEBHOOK_SECRET and x_webhook_secret != config.WEBHOOK_SECRET:
+            raise HTTPException(status_code=401, detail="invalid access key")
+        try:
+            check(client_id_from(request))   # a fix pass writes to a live CRM
+        except RateLimited as limited:
+            raise HTTPException(status_code=429, detail=str(limited),
+                                headers={"Retry-After": str(limited.retry_after)})
+        dry_run = bool(payload.get("dry_run", True))
+        limit = payload.get("limit") or 200
+        return run(dry_run=dry_run, limit=int(limit))
+
+    @application.get("/", response_class=HTMLResponse)
+    def page():
+        return PAGE
+
+    @application.exception_handler(StarletteHTTPException)
+    async def html_aware_http_exception_handler(request: Request, exc: StarletteHTTPException):
+        # Browser navigations get a page. API clients keep the JSON body,
+        # including 401/429 from the access key and rate limiter.
+        if exc.status_code == 404 and _wants_html(request):
+            return HTMLResponse(NOT_FOUND_PAGE, status_code=404)
+        return await http_exception_handler(request, exc)
+
+    return application
+
+
+app = create_app()
 
 
 if __name__ == "__main__":
