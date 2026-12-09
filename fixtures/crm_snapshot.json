@@ -1,20 +1,21 @@
 {
+  "sample_notice": "Synthetic sample CRM. People, companies, headcount, and locations are invented. Domains use the reserved .example TLD. These rows are not facts about real companies or people.",
   "contacts": [
-    {"id": "c1", "email": "maya.torres@brightloop-example.io", "firstname": "Maya", "lastname": "Torres", "jobtitle": "vp, sales", "phone": "(555) 123-4567", "country": "usa", "company": "BrightLoop"},
-    {"id": "c2", "email": "maya.torres+alt@brightloop-example.io", "firstname": "Maya", "lastname": "Torres", "jobtitle": "", "phone": "", "country": "", "company": "BrightLoop Inc."},
-    {"id": "c3", "email": "jide.okafor@quartzlane-example.com", "firstname": "Jide", "lastname": "Okafor", "jobtitle": "Sr. mktg mgr", "phone": "555.987.6543", "country": "US", "company": "Quartzlane"},
-    {"id": "c4", "email": "sam.whitfield@fernworks-example.dev", "firstname": "Sam", "lastname": "Whitfield", "jobtitle": "ceo", "phone": "+1 555 222 3333", "country": "deutschland", "company": "Fernworks"},
-    {"id": "c5", "email": "dana.pruitt@holloway-example.com", "firstname": "Dana", "lastname": "Pruitt", "jobtitle": "DIR of ops", "phone": "5551112222", "country": "", "company": "Holloway Logistics"},
-    {"id": "c6", "email": "lena.marsh@saffron-example.ai", "firstname": "Lena", "lastname": "Marsh", "jobtitle": "head of biz dev", "phone": "", "country": "u.k.", "company": "Saffron Analytics"},
-    {"id": "c7", "email": "omar.reyes@copperfield-example.shop", "firstname": "Omar", "lastname": "Reyes", "jobtitle": "account exec", "phone": "(555) 444-9090", "country": "america", "company": "Copperfield Retail"},
-    {"id": "c8", "email": "OMAR.REYES@COPPERFIELD-EXAMPLE.SHOP", "firstname": "Omar", "lastname": "Reyes", "jobtitle": "", "phone": "", "country": "", "company": "COPPERFIELD RETAIL, Inc"}
+    {"id": "c1", "email": "maya.torres@harbor.example", "firstname": "Maya", "lastname": "Torres", "jobtitle": "vp, sales", "phone": "(555) 123-4567", "country": "usa", "company": "Sample Harbor"},
+    {"id": "c2", "email": "maya.torres+alt@harbor.example", "firstname": "Maya", "lastname": "Torres", "jobtitle": "", "phone": "", "country": "", "company": "Sample Harbor Inc."},
+    {"id": "c3", "email": "jide.okafor@pebble.example", "firstname": "Jide", "lastname": "Okafor", "jobtitle": "Sr. mktg mgr", "phone": "555.987.6543", "country": "US", "company": "Sample Pebble"},
+    {"id": "c4", "email": "sam.whitfield@lark.example", "firstname": "Sam", "lastname": "Whitfield", "jobtitle": "ceo", "phone": "+1 555 222 3333", "country": "deutschland", "company": "Sample Lark"},
+    {"id": "c5", "email": "dana.pruitt@redwagon.example", "firstname": "Dana", "lastname": "Pruitt", "jobtitle": "DIR of ops", "phone": "5551112222", "country": "", "company": "Sample Redwagon Freight"},
+    {"id": "c6", "email": "lena.marsh@kindling.example", "firstname": "Lena", "lastname": "Marsh", "jobtitle": "head of biz dev", "phone": "", "country": "u.k.", "company": "Sample Kindling"},
+    {"id": "c7", "email": "omar.reyes@copperkettle.example", "firstname": "Omar", "lastname": "Reyes", "jobtitle": "account exec", "phone": "(555) 444-9090", "country": "america", "company": "Sample Copperkettle"},
+    {"id": "c8", "email": "OMAR.REYES@COPPERKETTLE.EXAMPLE", "firstname": "Omar", "lastname": "Reyes", "jobtitle": "", "phone": "", "country": "", "company": "SAMPLE COPPERKETTLE, Inc"}
   ],
   "companies": [
-    {"id": "k1", "name": "BrightLoop", "domain": "brightloop-example.io", "industry": "SaaS", "numberofemployees": "240", "country": "usa", "city": "Austin", "description": "Fictional analytics platform."},
-    {"id": "k2", "name": "BRIGHTLOOP, Inc", "domain": "", "industry": "", "numberofemployees": "", "country": "", "city": "", "description": ""},
-    {"id": "k3", "name": "Quartzlane", "domain": "quartzlane-example.com", "industry": "E-commerce", "numberofemployees": "85", "country": "US", "city": "Portland", "description": "Fictional D2C brand."},
-    {"id": "k4", "name": "Fernworks", "domain": "fernworks-example.dev", "industry": "", "numberofemployees": "12", "country": "germany", "city": "Berlin", "description": ""},
-    {"id": "k5", "name": "Holloway Logistics", "domain": "holloway-example.com", "industry": "Transportation", "numberofemployees": "3200", "country": "the netherlands", "city": "Rotterdam", "description": "Fictional freight operator."},
-    {"id": "k6", "name": "Saffron Analytics", "domain": "saffron-example.ai", "industry": "", "numberofemployees": "", "country": "uk", "city": "", "description": ""}
+    {"id": "k1", "name": "Sample Harbor", "domain": "harbor.example", "industry": "SaaS", "numberofemployees": "42", "country": "usa", "city": "Austin", "description": "Synthetic sample company. Not a real business."},
+    {"id": "k2", "name": "SAMPLE HARBOR, Inc", "domain": "", "industry": "", "numberofemployees": "", "country": "", "city": "", "description": ""},
+    {"id": "k3", "name": "Sample Pebble", "domain": "pebble.example", "industry": "E-commerce", "numberofemployees": "18", "country": "US", "city": "Portland", "description": "Synthetic sample company. Not a real business."},
+    {"id": "k4", "name": "Sample Lark", "domain": "lark.example", "industry": "", "numberofemployees": "11", "country": "germany", "city": "Berlin", "description": ""},
+    {"id": "k5", "name": "Sample Redwagon Freight", "domain": "redwagon.example", "industry": "Transportation", "numberofemployees": "64", "country": "the netherlands", "city": "Rotterdam", "description": "Synthetic sample company. Not a real business."},
+    {"id": "k6", "name": "Sample Kindling", "domain": "kindling.example", "industry": "", "numberofemployees": "", "country": "uk", "city": "", "description": ""}
   ]
 }

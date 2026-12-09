@@ -32,11 +32,21 @@ COUNTRY_MAP = {
 }
 
 
+# Multi-word titles that a token map gets wrong. "biz dev" is business
+# development, not a developer. Applied before the token pass.
+_TITLE_PHRASES = [
+    (re.compile(r"\b(?:biz|business)\s+dev(?:elopment)?\b", re.I), "Business Development"),
+]
+
+
 def normalize_title(raw: str) -> tuple[str, str]:
     if not raw:
         return raw, ""
+    text = raw.strip()
+    for pattern, replacement in _TITLE_PHRASES:
+        text = pattern.sub(replacement, text)
     # split on spaces and commas, expand abbreviations, title-case the rest
-    tokens = re.split(r"[,\s]+", raw.strip())
+    tokens = re.split(r"[,\s]+", text)
     fixed = []
     for token in tokens:
         if not token:

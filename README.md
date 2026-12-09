@@ -37,26 +37,29 @@ flowchart TD
     SNAP -.->|"--rollback"| RESTORE["Restore overwritten field values"]
 ```
 
-- **Dry-run by default.** `python -m app.runner` audits and reports without touching a record; `--apply` writes.
+- **Dry-run by default.** `python -m app.runner` audits and reports without touching a record. `--apply` writes only when `ENABLE_WRITES=true`. With the flag off, the run still reports and prints `would write:` lines. It does not update HubSpot and it does not post to Slack, including on a dry run.
 - **Merges use HubSpot's native merge endpoint** so activity history survives; the most-complete record is kept as primary.
 - **Every change is logged** — record, field, before, after, and the rule that drove it. The report doubles as a change review.
 - **Idempotent:** a second run right after a fix pass finds zero remaining findings (tested).
 - **Missing data is flagged, never invented.** Backfill only copies from the record's own company; anything else goes to a human/enrichment queue.
 - **Normalization is mapping-table driven** ([app/normalizers.py](app/normalizers.py)) — RevOps can extend rules without touching logic.
 
-## Observed run (seeded demo portal)
+## Observed run (committed sample)
 
-Dry-run on the live demo instance (invented contacts, real HubSpot API):
+Dry run of `app.runner` on `fixtures/crm_snapshot.json`. The people, companies, headcounts, and cities in that file are synthetic. Domains use the reserved `.example` TLD. These numbers are what the demo page shows:
 
 | Metric | Value |
 |---|---|
-| Records scanned | 168 contacts, 168 companies |
-| Findings | 876 |
-| Field normalizations proposed | 341 (titles, phones, countries) |
-| Duplicate merges detected | 147 |
-| Missing critical fields flagged | 288 |
-| Second consecutive run | 0 findings — fixes are idempotent |
-| Dry-run writes | none, ever — a snapshot is only taken when a fix pass runs |
+| Records scanned | 8 contacts, 6 companies |
+| Findings | 27 |
+| Field normalizations proposed | 22 (titles, phones, countries) |
+| Duplicate merges detected | 3 |
+| Missing critical fields flagged | 2 |
+| Check | 22 + 3 + 2 = 27 |
+| Second fix pass | 0 further normalizations or merges. Missing industry stays flagged, because the bot does not invent a value. |
+| External writes | none unless `ENABLE_WRITES=true` |
+
+An earlier note on this page cited 168 contacts, 168 companies, 876 findings, 341 normalizations, 147 merges, and 288 missing fields. Those parts sum to 776, not 876, and that portal export is not in the repo. The seeder's own defaults are 150 contacts and 25 company rows, so that pair is not something this repository can reproduce.
 
 ## Quickstart (mock mode — zero keys)
 
@@ -74,8 +77,8 @@ MOCK=true python -m app.runner # dry-run audit of the bundled messy snapshot
 cp .env.example .env                       # add your HubSpot service key
 python seed_messy_data.py                  # seed fictional companies + fabricated contacts
 python seed_messy_data.py --source your.csv  # or seed real company names from your own CSV
-python -m app.runner                       # dry-run against your portal
-python -m app.runner --apply               # apply fixes (writes a snapshot first)
+python -m app.runner                       # dry-run against your portal; no Slack post
+ENABLE_WRITES=true python -m app.runner --apply   # apply fixes (writes a snapshot first)
 python -m app.runner --rollback .state/snapshots/<file>.json   # undo field changes
 python seed_messy_data.py --source your.csv --reset            # recreate the mess for another demo
 ```
@@ -89,7 +92,7 @@ company-level columns only (name, domain, industry) and no company file is commi
 repo — bring your own. Company names are business entities; contact records are personal data,
 and the two are treated differently on purpose.
 
-The nightly GitHub Actions run audits the seeded demo portal read-only and uploads the report as an artifact (also keeps a HubSpot dev portal from expiring); `workflow_dispatch` with `apply=true` runs a fix pass on that demo data. Web dashboard (`python -m app.main`) exposes the same runs behind an access key. `/docs`, `/redoc`, and `/openapi.json` stay off unless `ENABLE_API_DOCS` is set.
+The nightly GitHub Actions run still audits the seeded demo portal and uploads the report as an artifact (also keeps a HubSpot dev portal from expiring). It updates HubSpot or posts the Slack summary only when the repository variable `ENABLE_WRITES` is `true`. `workflow_dispatch` with `apply=true` requests a fix pass, and that pass also waits on `ENABLE_WRITES`. `python seed_messy_data.py` is a separate operator command that does create records; the web demo never calls it. The web dashboard (`python -m app.main`) exposes audits behind an access key. Live runs are rate limited (5 per IP per hour and 40 per day by default; Upstash Redis when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set, otherwise in-memory per instance). `/docs`, `/redoc`, and `/openapi.json` stay off unless `ENABLE_API_DOCS` is set.
 
 ## Tools and APIs used
 

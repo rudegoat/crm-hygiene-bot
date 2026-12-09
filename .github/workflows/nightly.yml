@@ -19,12 +19,15 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      # Scheduled runs audit the real portal read-only (also keeps the
-      # HubSpot test account alive). Manual dispatch can apply fixes.
+      # Scheduled runs still audit the portal (also keeps the HubSpot test
+      # account alive). HubSpot updates and the Slack summary are sent only
+      # when the repository variable ENABLE_WRITES is true. An unset variable
+      # leaves writes off; the report artifact is still uploaded.
       - name: Run hygiene
         env:
           HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          ENABLE_WRITES: ${{ vars.ENABLE_WRITES }}
         run: |
           if [ "${{ github.event.inputs.apply }}" = "true" ]; then
             python -m app.runner --apply

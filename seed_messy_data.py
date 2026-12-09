@@ -37,15 +37,17 @@ PHONE_MESS = ["(555) 123-4567", "555.987.6543", "+1 555 222 3333",
 COUNTRY_MESS = ["us", "USA", "United States", "u.s.", "uk", "U.K.", "",
                 "united states of america", "america", "canada", "CA"]
 
+# Invented names on the reserved .example TLD. Do not reuse real company
+# names here: a dirty headcount or city next to a real name reads as a fact.
 FICTIONAL_COMPANIES = [
-    ("BrightLoop", "brightloop-example.io", "SaaS"),
-    ("Quartzlane", "quartzlane-example.com", "E-commerce"),
-    ("Fernworks", "fernworks-example.dev", "Software"),
-    ("Holloway Logistics", "holloway-example.com", ""),
-    ("Saffron Analytics", "saffron-example.ai", "Technology"),
-    ("Copperfield Retail", "copperfield-example.shop", ""),
-    ("Marlowe Health", "marlowe-example.health", "Hospital & Health Care"),
-    ("Tidewater Accounting", "tidewater-example.cpa", "Accounting"),
+    ("Sample Harbor", "harbor.example", "SaaS"),
+    ("Sample Pebble", "pebble.example", "E-commerce"),
+    ("Sample Lark", "lark.example", "Software"),
+    ("Sample Redwagon Freight", "redwagon.example", ""),
+    ("Sample Kindling", "kindling.example", "Technology"),
+    ("Sample Copperkettle", "copperkettle.example", ""),
+    ("Sample North Clinic", "northclinic.example", "Hospital & Health Care"),
+    ("Sample Tidepool Books", "tidepool.example", "Accounting"),
 ]
 
 
