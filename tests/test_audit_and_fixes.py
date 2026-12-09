@@ -24,7 +24,7 @@ def test_company_duplicates_detected_by_fuzzy_name():
     crm = _crm()
     dupes = [f for f in audit_companies(crm.list_companies()) if f.kind == "duplicate"]
     assert len(dupes) == 1
-    assert dupes[0].label == "BRIGHTLOOP, Inc"
+    assert dupes[0].label == "SAMPLE HARBOR, Inc"
 
 
 def test_backfill_pulls_country_from_company():
@@ -35,17 +35,78 @@ def test_backfill_pulls_country_from_company():
 
 def test_dry_run_writes_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MOCK", True)
+    monkeypatch.setattr(config, "ENABLE_WRITES", False)
+    monkeypatch.setattr(config, "SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/T/B/secret")
     monkeypatch.setattr(config, "STATE_DIR", tmp_path)
     monkeypatch.setattr(config, "AUDIT_LOG_PATH", tmp_path / "log.jsonl")
+    posts = []
+    monkeypatch.setattr("app.runner.httpx.post", lambda *args, **kwargs: posts.append(args))
     crm = _crm()
     result = run(dry_run=True, crm=crm)
     assert result["findings"] > 0
+    assert result["findings"] == (
+        result["normalized"] + result["merged"] + result["skipped_missing"]
+    )
     assert crm.updates == [] and crm.merged == []
+    assert posts == []
+    assert result["slack_posted"] is False
+    assert result["writes_enabled"] is False
+    assert any(line.startswith("would write: slack:") for line in result["would_write"])
+    assert "would write:" in result["report"]
     assert not (tmp_path / "log.jsonl").exists()
+
+
+def test_apply_without_enable_writes_does_not_touch_crm(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "ENABLE_WRITES", False)
+    monkeypatch.setattr(config, "SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/T/B/secret")
+    monkeypatch.setattr(config, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(config, "AUDIT_LOG_PATH", tmp_path / "log.jsonl")
+    posts = []
+    monkeypatch.setattr("app.runner.httpx.post", lambda *args, **kwargs: posts.append(args))
+    crm = _crm()
+    result = run(dry_run=False, crm=crm)
+    assert crm.updates == [] and crm.merged == []
+    assert posts == []
+    assert result["writes_applied"] is False
+    assert result["snapshot"] == ""
+    assert any(line.startswith("would write: hubspot") for line in result["would_write"])
+    assert "ENABLE_WRITES is off" in result["report"]
+
+
+def test_apply_with_enable_writes_posts_slack_when_not_mock(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "MOCK", False)
+    monkeypatch.setattr(config, "ENABLE_WRITES", True)
+    monkeypatch.setattr(config, "SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/T/B/secret")
+    monkeypatch.setattr(config, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(config, "AUDIT_LOG_PATH", tmp_path / "log.jsonl")
+    posts = []
+
+    class Resp:
+        def raise_for_status(self):
+            return None
+
+    def post(url, json=None, timeout=None):
+        posts.append({"url": url, "json": json})
+        return Resp()
+
+    monkeypatch.setattr("app.runner.httpx.post", post)
+    result = run(dry_run=True, crm=_crm())
+    assert len(posts) == 1
+    assert posts[0]["url"].endswith("/secret")
+    assert "CRM hygiene dry-run" in posts[0]["json"]["text"]
+    assert "🧹" not in posts[0]["json"]["text"]
+    assert result["slack_posted"] is True
+    assert result["writes_applied"] is False
+    assert crm_was_not_written(result)
+
+
+def crm_was_not_written(result):
+    return all(not line.startswith("would write: slack:") for line in result["would_write"])
 
 
 def test_fix_pass_merges_keeps_most_complete_and_logs(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MOCK", True)
+    monkeypatch.setattr(config, "ENABLE_WRITES", True)
     monkeypatch.setattr(config, "STATE_DIR", tmp_path)
     monkeypatch.setattr(config, "AUDIT_LOG_PATH", tmp_path / "log.jsonl")
     crm = _crm()
@@ -67,6 +128,7 @@ def test_fix_pass_merges_keeps_most_complete_and_logs(tmp_path, monkeypatch):
 
 def test_fix_pass_writes_snapshot_before_touching_anything(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MOCK", True)
+    monkeypatch.setattr(config, "ENABLE_WRITES", True)
     monkeypatch.setattr(config, "STATE_DIR", tmp_path)
     monkeypatch.setattr(config, "AUDIT_LOG_PATH", tmp_path / "log.jsonl")
     crm = _crm()
@@ -92,6 +154,7 @@ def test_dry_run_writes_no_snapshot(tmp_path, monkeypatch):
 
 def test_rollback_restores_overwritten_fields(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MOCK", True)
+    monkeypatch.setattr(config, "ENABLE_WRITES", True)
     monkeypatch.setattr(config, "STATE_DIR", tmp_path)
     monkeypatch.setattr(config, "AUDIT_LOG_PATH", tmp_path / "log.jsonl")
     crm = _crm()
@@ -105,11 +168,35 @@ def test_rollback_restores_overwritten_fields(tmp_path, monkeypatch):
     assert crm.contacts["c3"]["jobtitle"] == original_title   # put back
 
 
+def test_saved_sample_matches_a_fresh_dry_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "ENABLE_WRITES", False)
+    monkeypatch.setattr(config, "SLACK_WEBHOOK_URL", "")
+    monkeypatch.setattr(config, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(config, "AUDIT_LOG_PATH", tmp_path / "log.jsonl")
+    fresh = run(dry_run=True, crm=_crm())
+    saved = json.loads((config.FIXTURES_DIR / "sample_run.json").read_text(encoding="utf-8"))
+    for key in ("contacts", "companies", "findings", "normalized", "merged",
+                "skipped_missing", "rows", "would_write"):
+        assert saved[key] == fresh[key]
+    assert saved["findings"] == saved["normalized"] + saved["merged"] + saved["skipped_missing"]
+    assert saved["sample"] is True
+    assert str(saved["sample_label"]).startswith("Sample data")
+    assert any(row["after"] == "Head of Business Development" for row in saved["rows"])
+    raw = (config.FIXTURES_DIR / "crm_snapshot.json").read_text(encoding="utf-8")
+    for banned in ("BrightLoop", "Quartzlane", "Fernworks", "Holloway", "Saffron", "Copperfield"):
+        assert banned not in raw
+
+
 def test_fixes_are_idempotent(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MOCK", True)
+    monkeypatch.setattr(config, "ENABLE_WRITES", True)
     monkeypatch.setattr(config, "STATE_DIR", tmp_path)
     monkeypatch.setattr(config, "AUDIT_LOG_PATH", tmp_path / "log.jsonl")
     crm = _crm()
     run(dry_run=False, crm=crm)
     second = run(dry_run=False, crm=crm)
-    assert second["merged"] == 0 and second["normalized"] == 0  # nothing left to fix
+    # Merges and normalizations do not come back. Missing industry is still
+    # flagged, because the bot does not invent a value for it.
+    assert second["merged"] == 0 and second["normalized"] == 0
+    assert second["skipped_missing"] > 0
+    assert second["findings"] == second["skipped_missing"]

@@ -5,6 +5,8 @@ def test_title_expands_abbreviations():
     assert normalize_title("vp, sales") == ("VP Sales", "title_format")
     assert normalize_title("Sr. mktg mgr") == ("Senior Marketing Manager", "title_format")
     assert normalize_title("DIR of ops") == ("Director of Operations", "title_format")
+    # "biz dev" is business development, not a developer.
+    assert normalize_title("head of biz dev") == ("Head of Business Development", "title_format")
 
 
 def test_title_keeps_clean_values_and_acronyms():

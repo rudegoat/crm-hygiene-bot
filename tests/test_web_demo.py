@@ -99,13 +99,120 @@ def test_health_still_json():
     assert res.json()["status"] == "ok"
 
 
+def test_page_is_the_shared_product_shell():
+    html = TestClient(create_app()).get("/").text
+    assert "https://github.com/rudegoat/crm-hygiene-bot" in html
+    assert "https://gtm-hub-bice.vercel.app" in html
+    assert "https://in.linkedin.com/in/freelancersuraj" in html
+    assert "https://github.com/rudegoat" in html
+    assert "Built by Suraj Santlani" in html
+    assert "Sample results" in html
+    assert "Run live" in html
+    assert "How it works" in html
+    assert "Limits and honesty" in html
+    assert 'id="tab-sample"' in html
+    assert 'aria-selected="true"' in html
+    assert 'id="walkthrough" hidden' in html
+    assert 'preload="metadata"' in html
+    assert "playsinline" in html
+    assert 'src="/walkthrough.mp4"' in html
+    assert "#4F46E5" in html
+    assert "#FAFAFA" in html
+    assert "Inter" in html
+    assert 'data-metric="contacts">8<' in html
+    assert "22 normalizations + 3 merges + 2 missing fields = 27 findings" in html
+    assert "Sample data" in html
+    for banned in ("BrightLoop", "Quartzlane", "Fernworks", "Holloway", "Saffron"):
+        assert banned not in html
+
+
+def test_page_does_not_embed_secrets(monkeypatch):
+    monkeypatch.setattr(config, "WEBHOOK_SECRET", "super-secret-value")
+    monkeypatch.setattr(config, "HUBSPOT_TOKEN", "pat-secret-value")
+    monkeypatch.setattr(config, "SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/SECRETPATH")
+    html = TestClient(create_app()).get("/").text
+    sample = TestClient(create_app()).get("/sample").text
+    for secret in ("super-secret-value", "pat-secret-value", "SECRETPATH"):
+        assert secret not in html
+        assert secret not in sample
+
+
+def test_sample_endpoint_needs_no_key(monkeypatch):
+    monkeypatch.setattr(config, "WEBHOOK_SECRET", "expected")
+    res = TestClient(create_app()).get("/sample")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["sample"] is True
+    assert body["findings"] == body["normalized"] + body["merged"] + body["skipped_missing"]
+
+
+def test_walkthrough_is_absent_until_the_file_is_added():
+    client = TestClient(create_app())
+    assert client.head("/walkthrough.mp4").status_code == 404
+    assert client.head("/walkthrough-poster.png").status_code == 404
+    path = config.ROOT / "static" / "walkthrough.mp4"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    try:
+        assert client.head("/walkthrough.mp4").status_code == 200
+        body = client.get("/walkthrough.mp4")
+        assert body.status_code == 200
+        assert body.headers["content-type"].startswith("video/mp4")
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_run_rejects_oversized_body(monkeypatch):
+    from app import ratelimit
+
+    monkeypatch.setattr(config, "WEBHOOK_SECRET", "")
+    monkeypatch.setattr(config, "DEMO_MAX_BODY_BYTES", 64)
+    ratelimit.reset()
+    raw = b'{"dry_run": true, "pad": "' + (b"x" * 200) + b'"}'
+    res = TestClient(create_app()).post(
+        "/run",
+        content=raw,
+        headers={"Content-Type": "application/json"},
+    )
+    assert res.status_code == 413
+    assert "too large" in res.json()["detail"].lower()
+
+
+def test_run_rejects_a_limit_above_the_cap(monkeypatch):
+    from app import ratelimit
+
+    monkeypatch.setattr(config, "WEBHOOK_SECRET", "k")
+    monkeypatch.setattr(config, "DEMO_MAX_RECORDS", 10)
+    ratelimit.reset()
+    res = TestClient(create_app()).post(
+        "/run",
+        json={"dry_run": True, "limit": 11},
+        headers={"X-Webhook-Secret": "k"},
+    )
+    assert res.status_code == 400
+    assert "limit" in res.json()["detail"]
+
+
+def test_seed_companies_do_not_reuse_real_names():
+    from seed_messy_data import FICTIONAL_COMPANIES
+
+    for name, domain, _industry in FICTIONAL_COMPANIES:
+        assert domain.endswith(".example")
+        assert "sample" in name.lower()
+        lowered = name.lower()
+        for banned in ("brightloop", "quartzlane", "fernworks", "holloway", "saffron"):
+            assert banned not in lowered
+
+
 def test_rate_limit_response_keeps_retry_after(monkeypatch):
     from app import ratelimit
 
     monkeypatch.setattr(config, "WEBHOOK_SECRET", "")
-    monkeypatch.setattr(ratelimit, "MAX_PER_WINDOW", 1)
-    ratelimit._hits.clear()
-    ratelimit._daily.clear()
+    monkeypatch.setattr(ratelimit, "DEMO_RATE_PER_HOUR", 1)
+    monkeypatch.setattr(ratelimit, "DEMO_DAILY_CAP", 100)
+    monkeypatch.delenv("UPSTASH_REDIS_REST_URL", raising=False)
+    monkeypatch.delenv("UPSTASH_REDIS_REST_TOKEN", raising=False)
+    ratelimit.reset()
     monkeypatch.setattr("app.main.run", lambda **kwargs: {"ok": True})
     client = TestClient(create_app())
     assert client.post("/run", json={"dry_run": True}).status_code == 200
@@ -113,5 +220,5 @@ def test_rate_limit_response_keeps_retry_after(monkeypatch):
     assert limited.status_code == 429
     assert "Retry-After" in limited.headers
     assert "rate limited" in limited.json()["detail"]
-    ratelimit._hits.clear()
-    ratelimit._daily.clear()
+    assert "Too many live runs" in limited.json()["detail"]
+    ratelimit.reset()
