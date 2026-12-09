@@ -2,9 +2,9 @@
 
 [![ci](https://github.com/rudegoat/crm-hygiene-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/rudegoat/crm-hygiene-bot/actions/workflows/ci.yml)
 
-Nightly CRM data-quality bot for HubSpot: detects and merges duplicates, normalizes titles/phones/countries, backfills gaps from sibling records — every change written to an audit trail.
+Nightly CRM data-quality bot for HubSpot: detects and merges duplicates, normalizes titles/phones/countries, backfills gaps from sibling records — every change written to an audit trail. The hosted app is a live demo instance on demo data (invented contacts) against the real HubSpot API.
 
-> 🌐 **Live demo:** [crm-hygiene-bot-one.vercel.app](https://crm-hygiene-bot-one.vercel.app) · 🎥 **Demo video:** _Loom coming soon_
+> 🌐 **Live demo instance on demo data:** [crm-hygiene-bot-one.vercel.app](https://crm-hygiene-bot-one.vercel.app) · 🎥 **Demo video:** _Loom coming soon_
 
 ## The problem
 
@@ -44,9 +44,9 @@ flowchart TD
 - **Missing data is flagged, never invented.** Backfill only copies from the record's own company; anything else goes to a human/enrichment queue.
 - **Normalization is mapping-table driven** ([app/normalizers.py](app/normalizers.py)) — RevOps can extend rules without touching logic.
 
-## Observed run (seeded test portal)
+## Observed run (seeded demo portal)
 
-A real dry-run against a seeded portal:
+Dry-run on the live demo instance (invented contacts, real HubSpot API):
 
 | Metric | Value |
 |---|---|
@@ -89,7 +89,7 @@ company-level columns only (name, domain, industry) and no company file is commi
 repo — bring your own. Company names are business entities; contact records are personal data,
 and the two are treated differently on purpose.
 
-Nightly GitHub Actions run audits the portal read-only and uploads the report as an artifact (also keeps a HubSpot dev portal from expiring); `workflow_dispatch` with `apply=true` runs a real fix pass. Web dashboard (`python -m app.main`) exposes the same runs behind an access key.
+The nightly GitHub Actions run audits the seeded demo portal read-only and uploads the report as an artifact (also keeps a HubSpot dev portal from expiring); `workflow_dispatch` with `apply=true` runs a fix pass on that demo data. Web dashboard (`python -m app.main`) exposes the same runs behind an access key. `/docs`, `/redoc`, and `/openapi.json` stay off unless `ENABLE_API_DOCS` is set.
 
 ## Tools and APIs used
 
