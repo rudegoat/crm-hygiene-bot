@@ -92,7 +92,11 @@ company-level columns only (name, domain, industry) and no company file is commi
 repo — bring your own. Company names are business entities; contact records are personal data,
 and the two are treated differently on purpose.
 
-The nightly GitHub Actions run still audits the seeded demo portal and uploads the report as an artifact (also keeps a HubSpot dev portal from expiring). It updates HubSpot or posts the Slack summary only when the repository variable `ENABLE_WRITES` is `true`. `workflow_dispatch` with `apply=true` requests a fix pass, and that pass also waits on `ENABLE_WRITES`. `python seed_messy_data.py` is a separate operator command that does create records; the web demo never calls it. The web dashboard (`python -m app.main`) exposes audits behind an access key. Live runs are rate limited (5 per IP per hour and 40 per day by default; Upstash Redis when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set, otherwise in-memory per instance). `/docs`, `/redoc`, and `/openapi.json` stay off unless `ENABLE_API_DOCS` is set.
+The nightly GitHub Actions run still audits the seeded demo portal and uploads the report as an artifact (also keeps a HubSpot dev portal from expiring). It updates HubSpot or posts the Slack summary only when the repository variable `ENABLE_WRITES` is `true`. `workflow_dispatch` with `apply=true` requests a fix pass, and that pass also waits on `ENABLE_WRITES`. `python seed_messy_data.py` is a separate operator command that does create records; the web demo never calls it.
+
+The web dashboard (`python -m app.main`) has two live paths. **Use your own keys** takes a company domain (bare host, `www.` host, or full URL) and reads that public homepage. It does not use `HUBSPOT_TOKEN` or `SLACK_WEBHOOK_URL`, and it does not call a model. Those runs are capped at 20 per IP per hour and 200 per day (`DEMO_BYOK_RATE_PER_HOUR`, `DEMO_BYOK_DAILY_CAP`). **Demo access key** uses this server's HubSpot token and is capped at 5 per IP per hour and 40 per day. Upstash Redis is used when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set; otherwise each instance counts in memory. The homepage read stops at 1 MB. `/docs`, `/redoc`, and `/openapi.json` stay off unless `ENABLE_API_DOCS` is set.
+
+`fixtures/public_run.json` is a real run on 12 Dec 2026 against the public homepages of stripe.com, shopify.com, and apple.com. `fixtures/crm_snapshot.json` stays synthetic: a private CRM is not a public source.
 
 ## Tools and APIs used
 

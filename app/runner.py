@@ -255,10 +255,29 @@ def send_slack(counts: dict, dry_run: bool) -> bool:
     return True
 
 
-def run(dry_run: bool = True, limit: int | None = None, crm=None) -> dict:
+def _on_domain(records: list[dict], domain: str | None, kind: str) -> list[dict]:
+    """Keep records whose company domain or email host is exactly `domain`."""
+    if not domain:
+        return records
+    host = domain.lower().removeprefix("www.")
+    kept = []
+    for row in records:
+        if kind == "companies":
+            value = (row.get("domain") or "").lower().removeprefix("www.")
+            if value == host:
+                kept.append(row)
+        else:
+            email = (row.get("email") or "").lower()
+            if email.endswith("@" + host):
+                kept.append(row)
+    return kept
+
+
+def run(dry_run: bool = True, limit: int | None = None, crm=None,
+        domain: str | None = None) -> dict:
     crm = crm or get_crm()
-    contacts = crm.list_contacts(limit=limit)
-    companies = crm.list_companies(limit=limit)
+    contacts = _on_domain(crm.list_contacts(limit=limit), domain, "contacts")
+    companies = _on_domain(crm.list_companies(limit=limit), domain, "companies")
 
     findings = actionable(
         audit_contacts(contacts) + audit_companies(companies)
@@ -302,6 +321,9 @@ def run(dry_run: bool = True, limit: int | None = None, crm=None) -> dict:
         "rows_total": len(rows),
         "report": report,
         "snapshot": snapshot,
+        "domain": domain or "",
+        "note": (f"No CRM records in this portal use {domain}."
+                 if domain and not contacts and not companies else ""),
     }
 
 

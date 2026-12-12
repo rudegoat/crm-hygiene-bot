@@ -14,18 +14,26 @@ def test_homepage_states_demo_outcome_and_key_field():
     assert "prompt(" not in html
     assert "Nightly in production" not in html
     assert "real customers" not in html.lower()
-    assert "Live demo instance on demo data" in html
+    assert "private CRM records are not public" in html
     assert 'id="keyinput"' in html
     assert 'id="savekey"' in html
     assert 'id="lockstate"' in html
     assert ">Locked<" in html
     assert "gtm_demo_key" in html
     assert "localStorage" in html
+    assert "Remember on this device" in html
     assert 'href="mailto:surajsantlaniwork@gmail.com"' in html
     assert "No key? Request access:" in html
+    assert "Suraj issues this key" in html
     assert "access key field above" in html
+    assert 'type="text"' in html
+    assert 'inputmode="url"' in html
+    assert 'type="url"' not in html
+    assert 'value="stripe.com"' in html
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     for number in ("168", "876", "341", "147", "288"):
-        assert number in html
+        assert number in readme
+        assert f">{number}<" not in html
 
 
 def test_readme_does_not_claim_a_production_customer_portal():
@@ -109,9 +117,17 @@ def test_page_is_the_shared_product_shell():
     assert "Sample results" in html
     assert "Run live" in html
     assert "How it works" in html
-    assert "Limits and honesty" in html
+    assert 'id="honesty"' in html
     assert 'id="tab-sample"' in html
-    assert 'aria-selected="true"' in html
+    assert 'id="tab-live"' in html
+    assert 'id="tab-live" aria-controls="panel-live" aria-selected="true"' in html
+    assert "Use your own keys" in html
+    assert "Try it live" in html
+    assert "max-width: 1120px" in html
+    assert "font-size: 48px" in html
+    assert "line-height: 56px" in html
+    assert "font-size: 34px" in html
+    assert "Real run on 12 Dec 2026" in html
     assert 'id="walkthrough" hidden' in html
     assert 'preload="metadata"' in html
     assert "playsinline" in html
@@ -202,6 +218,111 @@ def test_seed_companies_do_not_reuse_real_names():
         lowered = name.lower()
         for banned in ("brightloop", "quartzlane", "fernworks", "holloway", "saffron"):
             assert banned not in lowered
+
+
+def test_byok_normalizes_a_bare_domain_and_does_not_use_the_owner_portal(monkeypatch):
+    from app import ratelimit
+
+    monkeypatch.setattr(config, "WEBHOOK_SECRET", "owner-key")
+    monkeypatch.setattr(config, "HUBSPOT_TOKEN", "pat-owner-secret")
+    ratelimit.reset()
+    seen = {}
+
+    def fake(domain):
+        seen["domain"] = domain
+        return {
+            "mode": "public_page",
+            "domain": domain,
+            "findings": 0,
+            "rows": [],
+            "would_write": [],
+            "page_title": "Content Torque",
+            "source_url": f"https://{domain}/",
+        }
+
+    def boom(**kwargs):
+        raise AssertionError(f"owner portal was called: {kwargs}")
+
+    monkeypatch.setattr("app.main.audit_public_page", fake)
+    monkeypatch.setattr("app.main.run", boom)
+    secret = "sk-ant-do-not-log"
+    res = TestClient(create_app()).post(
+        "/run",
+        json={"auth": "byok", "domain": "www.contenttorque.com", "anthropic_api_key": secret},
+        headers={"X-Webhook-Secret": "wrong", "Accept": "application/json"},
+    )
+    assert res.status_code == 200
+    assert res.json()["domain"] == "contenttorque.com"
+    assert seen["domain"] == "contenttorque.com"
+    assert secret not in res.text
+    assert "pat-owner-secret" not in res.text
+    ratelimit.reset()
+
+
+def test_byok_rejects_a_bad_domain_without_echoing_it(monkeypatch):
+    from app import ratelimit
+
+    ratelimit.reset()
+    called = []
+    monkeypatch.setattr("app.main.audit_public_page", lambda domain: called.append(domain))
+    res = TestClient(create_app()).post(
+        "/run",
+        json={"auth": "byok", "domain": "not a url"},
+    )
+    assert res.status_code == 400
+    assert "stripe.com" in res.json()["detail"]
+    assert "not a url" not in res.json()["detail"]
+    assert called == []
+    ratelimit.reset()
+
+
+def test_byok_rate_limit_is_looser_than_the_owner_cap(monkeypatch):
+    from app import ratelimit
+
+    monkeypatch.setattr(config, "WEBHOOK_SECRET", "")
+    monkeypatch.setattr(ratelimit, "DEMO_RATE_PER_HOUR", 1)
+    monkeypatch.setattr(ratelimit, "DEMO_DAILY_CAP", 100)
+    monkeypatch.setattr(ratelimit, "DEMO_BYOK_RATE_PER_HOUR", 2)
+    monkeypatch.setattr(ratelimit, "DEMO_BYOK_DAILY_CAP", 100)
+    monkeypatch.delenv("UPSTASH_REDIS_REST_URL", raising=False)
+    monkeypatch.delenv("UPSTASH_REDIS_REST_TOKEN", raising=False)
+    ratelimit.reset()
+    monkeypatch.setattr(
+        "app.main.audit_public_page",
+        lambda domain: {"mode": "public_page", "domain": domain, "rows": []},
+    )
+    monkeypatch.setattr("app.main.run", lambda **kwargs: {"ok": True, "portal": True})
+    client = TestClient(create_app())
+    assert client.post("/run", json={"dry_run": True}).status_code == 200
+    assert client.post("/run", json={"dry_run": True}).status_code == 429
+    first = client.post("/run", json={"auth": "byok", "domain": "stripe.com"})
+    second = client.post("/run", json={"auth": "byok", "domain": "www.stripe.com/about"})
+    third = client.post("/run", json={"auth": "byok", "domain": "stripe.com"})
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert second.json()["domain"] == "stripe.com"
+    assert third.status_code == 429
+    assert "2 runs per IP per hour" in third.json()["detail"]
+    ratelimit.reset()
+
+
+def test_legacy_run_without_auth_still_uses_the_portal(monkeypatch):
+    from app import ratelimit
+
+    ratelimit.reset()
+    monkeypatch.setattr(config, "WEBHOOK_SECRET", "")
+    seen = {}
+
+    def fake(**kwargs):
+        seen.update(kwargs)
+        return {"ok": True}
+
+    monkeypatch.setattr("app.main.run", fake)
+    res = TestClient(create_app()).post("/run", json={"dry_run": True})
+    assert res.status_code == 200
+    assert seen["dry_run"] is True
+    assert seen["domain"] is None
+    ratelimit.reset()
 
 
 def test_rate_limit_response_keeps_retry_after(monkeypatch):
