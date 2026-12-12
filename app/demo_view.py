@@ -389,7 +389,7 @@ tbody tr:hover td { background: #F5F3FF; }
 .skel.short { width: 55%; }
 .frame { width: 100%; max-width: 100%; aspect-ratio: 16 / 9; background: #0A0A0A; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 .frame video { width: 100%; height: 100%; display: block; background: #0A0A0A; }
-.honesty { margin: 0; max-width: 68ch; color: var(--muted); font-size: 13px; line-height: 20px; }
+.honesty { margin: 24px 0 0; width: 100%; max-width: none; color: var(--muted); font-size: 13px; line-height: 20px; }
 .synth { border: 1px solid var(--border); border-radius: 12px; padding: 16px 24px; background: var(--bg); }
 .synth summary { cursor: pointer; font-weight: 600; }
 .synth .small, .synth .equation, .synth .tablewrap, .synth .would { margin-top: 16px; }
@@ -914,7 +914,7 @@ def _page(byok_hour: int, owner_hour: int, owner_day: int, max_records: int) -> 
   <div class="shell">
     <h2>Walkthrough</h2>
     <div class="frame">
-      <video id="walkthrough-video" controls preload="metadata" playsinline src="/walkthrough.mp4"></video>
+      <video id="walkthrough-video" controls preload="metadata" playsinline poster="/walkthrough-poster.png" src="/walkthrough.mp4"></video>
     </div>
   </div>
 </section>
