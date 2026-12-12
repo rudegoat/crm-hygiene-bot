@@ -9,6 +9,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import config
 from app.demo_view import render_index, render_not_found
+from app.domains import DomainError, normalize_domain
+from app.public_audit import PublicPageError, audit_public_page
 from app.ratelimit import RateLimited, check, client_id_from
 from app.runner import run
 
@@ -62,6 +64,34 @@ def _dry_run(payload: dict) -> bool:
     return value
 
 
+def _auth_mode(payload: dict) -> str:
+    """Missing auth stays on the access-key path so older clients keep working."""
+    mode = payload.get("auth", "access")
+    if mode not in {"access", "byok"}:
+        raise HTTPException(status_code=400, detail='auth must be "access" or "byok".')
+    return mode
+
+
+def _domain(payload: dict, required: bool) -> str:
+    if "domain" not in payload or payload["domain"] in (None, ""):
+        if required:
+            raise HTTPException(
+                status_code=400,
+                detail="Enter a domain like stripe.com, or a full URL. Paths are ignored.",
+            )
+        return ""
+    raw = payload["domain"]
+    if not isinstance(raw, str):
+        raise HTTPException(
+            status_code=400,
+            detail="Enter a domain like stripe.com, or a full URL. Paths are ignored.",
+        )
+    try:
+        return normalize_domain(raw)
+    except DomainError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 def _limit(payload: dict) -> int:
     if "limit" not in payload or payload["limit"] in (None, ""):
         return min(200, config.DEMO_MAX_RECORDS)
@@ -112,11 +142,38 @@ def create_app() -> FastAPI:
 
     @application.post("/run")
     async def run_endpoint(request: Request, x_webhook_secret: str = Header(default="")):
+        # Only allowlisted fields are read. Anything else in the JSON, including
+        # a key the client should not have sent, is dropped and never logged.
         payload = _parse_run_body(await request.body())
+        mode = _auth_mode(payload)
+        if mode == "byok":
+            domain = _domain(payload, required=True)
+            try:
+                check(client_id_from(request), "byok")
+            except RateLimited as limited:
+                raise HTTPException(
+                    status_code=429,
+                    detail=str(limited),
+                    headers={"Retry-After": str(limited.retry_after)},
+                )
+            try:
+                return audit_public_page(domain)
+            except (DomainError, PublicPageError) as exc:
+                raise HTTPException(status_code=422, detail=str(exc))
+            except HTTPException:
+                raise
+            except Exception:
+                log.exception("public page check failed")
+                raise HTTPException(
+                    status_code=502,
+                    detail="The page could not be read. Nothing was written. Try again in a minute.",
+                )
+
         if config.WEBHOOK_SECRET and x_webhook_secret != config.WEBHOOK_SECRET:
             raise HTTPException(status_code=401, detail="invalid access key")
+        domain = _domain(payload, required=False)
         try:
-            check(client_id_from(request))
+            check(client_id_from(request), "owner")
         except RateLimited as limited:
             raise HTTPException(
                 status_code=429,
@@ -126,7 +183,7 @@ def create_app() -> FastAPI:
         dry_run = _dry_run(payload)
         limit = _limit(payload)
         try:
-            return run(dry_run=dry_run, limit=limit)
+            return run(dry_run=dry_run, limit=limit, domain=domain or None)
         except HTTPException:
             raise
         except Exception:

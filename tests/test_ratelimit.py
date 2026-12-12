@@ -42,6 +42,24 @@ def test_window_slides(monkeypatch):
         check("1.2.3.4")
 
 
+def test_byok_tier_is_looser_and_does_not_share_the_owner_bucket(monkeypatch):
+    monkeypatch.setattr(ratelimit, "DEMO_RATE_PER_HOUR", 1)
+    monkeypatch.setattr(ratelimit, "DEMO_DAILY_CAP", 100)
+    monkeypatch.setattr(ratelimit, "DEMO_BYOK_RATE_PER_HOUR", 3)
+    monkeypatch.setattr(ratelimit, "DEMO_BYOK_DAILY_CAP", 100)
+    check("5.5.5.5", "owner")
+    with pytest.raises(RateLimited):
+        check("5.5.5.5", "owner")
+    for _ in range(3):
+        check("5.5.5.5", "byok")
+    with pytest.raises(RateLimited) as exc:
+        check("5.5.5.5", "byok")
+    assert exc.value.scope == "hourly"
+    assert exc.value.limit == 3
+    assert "20" not in str(exc.value)
+    assert "3 runs per IP per hour" in str(exc.value)
+
+
 def test_daily_cap_is_global(monkeypatch):
     monkeypatch.setattr(ratelimit, "DEMO_RATE_PER_HOUR", 100)
     monkeypatch.setattr(ratelimit, "DEMO_DAILY_CAP", 3)

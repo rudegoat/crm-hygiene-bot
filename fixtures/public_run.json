@@ -1,0 +1,113 @@
+{
+  "label": "Real run on 12 Dec 2026",
+  "ran_at": "2026-12-12 09:46 UTC",
+  "notice": "Each row is a string copied from that company's public homepage on this date and passed through the phone and country rules. No people, headcount, or industry were added.",
+  "runs": [
+    {
+      "domain": "stripe.com",
+      "source_url": "https://stripe.com/",
+      "page_title": "Stripe | Financial Infrastructure to Grow Your Revenue",
+      "findings": 1,
+      "normalized": 1,
+      "rows": [
+        {
+          "kind": "normalize",
+          "status": "Normalize",
+          "record": "stripe.com",
+          "record_id": "",
+          "field": "phone",
+          "before": "+1 888 926 2289",
+          "after": "+18889262289",
+          "rule": "phone_format",
+          "quote": "Contact sales Support Get support Managed support plans CA residents: +1 888 926 2289 Sign in Get industry insights and updates from Stripe Enter your"
+        }
+      ],
+      "unchanged": [
+        {
+          "field": "country",
+          "value": "United States"
+        }
+      ]
+    },
+    {
+      "domain": "shopify.com",
+      "source_url": "https://www.shopify.com/",
+      "page_title": "Shopify: The All-in-One Commerce Platform for Businesses - Shopify",
+      "findings": 2,
+      "normalized": 2,
+      "rows": [
+        {
+          "kind": "normalize",
+          "status": "Normalize",
+          "record": "shopify.com",
+          "record_id": "",
+          "field": "country",
+          "before": "USA",
+          "after": "United States",
+          "rule": "country_value",
+          "quote": "Shopify Help Center Community Forum Hire a Partner Service Status USA | English Choose a region & language Argentina Australia Austria"
+        },
+        {
+          "kind": "normalize",
+          "status": "Normalize",
+          "record": "shopify.com",
+          "record_id": "",
+          "field": "country",
+          "before": "UK",
+          "after": "United Kingdom",
+          "rule": "country_value",
+          "quote": "South Africa Spain Sweden Switzerland Taiwan Thailand T\u00fcrkiye UAE UK Ukraine USA Vietnam Select region English Espa\u00f1ol (Intl.) \u7b80\u4f53\u4e2d\u6587 Select"
+        }
+      ],
+      "unchanged": []
+    },
+    {
+      "domain": "apple.com",
+      "source_url": "https://www.apple.com/",
+      "page_title": "Apple",
+      "findings": 3,
+      "normalized": 3,
+      "rows": [
+        {
+          "kind": "normalize",
+          "status": "Normalize",
+          "record": "apple.com",
+          "record_id": "",
+          "field": "phone",
+          "before": "1-800-692-7753",
+          "after": "+18006927753",
+          "rule": "phone_format",
+          "quote": "an Apple Store or other retailer near you. Or call 1-800-MY-APPLE (1-800-692-7753). United States (English) Espa\u00f1ol Copyright \u00a9 2026"
+        },
+        {
+          "kind": "normalize",
+          "status": "Normalize",
+          "record": "apple.com",
+          "record_id": "",
+          "field": "phone",
+          "before": "877-255-5923",
+          "after": "+18772555923",
+          "rule": "phone_format",
+          "quote": "Islands, or U.S. Minor Outlying Islands, please call Goldman Sachs at 877-255-5923 with questions about Apple Card. Learn more about how Apple Card"
+        },
+        {
+          "kind": "normalize",
+          "status": "Normalize",
+          "record": "apple.com",
+          "record_id": "",
+          "field": "country",
+          "before": "U.S.",
+          "after": "United States",
+          "rule": "country_value",
+          "quote": ". Apple Upgrade is a device leasing program available in the U.S. (excluding U.S. territories). Leases are provided by Klarna: subject"
+        }
+      ],
+      "unchanged": [
+        {
+          "field": "country",
+          "value": "United States"
+        }
+      ]
+    }
+  ]
+}

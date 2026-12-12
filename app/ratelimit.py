@@ -1,7 +1,13 @@
-"""Rate limits for live demo runs that call HubSpot or would write externally.
+"""Rate limits for live demo runs.
 
-Defaults: 5 runs per IP per hour, and 40 runs per day across every visitor.
+Owner tier (a valid demo access key, which spends the owner's HubSpot quota):
+5 runs per IP per hour, and 40 runs per day across every visitor.
 Override with DEMO_RATE_PER_HOUR and DEMO_DAILY_CAP.
+
+Own-key tier (the visitor's request does not use the owner's HubSpot token):
+20 runs per IP per hour, and 200 runs per day. Override with
+DEMO_BYOK_RATE_PER_HOUR and DEMO_BYOK_DAILY_CAP. The two tiers do not share
+counters.
 
 When UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are both set, the
 counters live in Upstash Redis so they are shared across serverless instances.
@@ -38,28 +44,37 @@ def _positive_int(name: str, default: int) -> int:
 
 DEMO_RATE_PER_HOUR = _positive_int("DEMO_RATE_PER_HOUR", 5)
 DEMO_DAILY_CAP = _positive_int("DEMO_DAILY_CAP", 40)
+DEMO_BYOK_RATE_PER_HOUR = _positive_int("DEMO_BYOK_RATE_PER_HOUR", 20)
+DEMO_BYOK_DAILY_CAP = _positive_int("DEMO_BYOK_DAILY_CAP", 200)
 HOUR_SECONDS = 3600
 
-_ip_hits: dict[str, deque] = defaultdict(deque)
-_daily_count = [0]
+_ip_hits: dict[tuple[str, str], deque] = defaultdict(deque)
+_daily_count = {"owner": 0, "byok": 0}
 _day_stamp = [time.strftime("%Y-%m-%d")]
 _lock = Lock()
 
 
+def _limits(tier: str) -> tuple[int, int]:
+    if tier == "byok":
+        return DEMO_BYOK_RATE_PER_HOUR, DEMO_BYOK_DAILY_CAP
+    return DEMO_RATE_PER_HOUR, DEMO_DAILY_CAP
+
+
 class RateLimited(Exception):
-    def __init__(self, retry_after: int, scope: str):
+    def __init__(self, retry_after: int, scope: str, limit: int):
         self.retry_after = max(int(retry_after), 1)
         self.scope = scope
+        self.limit = limit
         if scope == "daily":
             message = (
                 f"Too many live runs. This demo is rate limited (daily) to "
-                f"{DEMO_DAILY_CAP} runs per day across all visitors. "
+                f"{limit} runs per day across all visitors. "
                 f"Try again in {self.retry_after}s."
             )
         else:
             message = (
                 f"Too many live runs. This demo is rate limited (hourly) to "
-                f"{DEMO_RATE_PER_HOUR} runs per IP per hour. "
+                f"{limit} runs per IP per hour. "
                 f"Try again in {self.retry_after}s."
             )
         super().__init__(message)
@@ -69,7 +84,8 @@ def reset() -> None:
     """Clear in-memory counters. Tests use this; it does not touch Upstash."""
     with _lock:
         _ip_hits.clear()
-        _daily_count[0] = 0
+        _daily_count["owner"] = 0
+        _daily_count["byok"] = 0
         _day_stamp[0] = time.strftime("%Y-%m-%d")
 
 
@@ -104,51 +120,61 @@ def _safe_id(client_id: str) -> str:
     return cleaned or "unknown"
 
 
-def _check_upstash(client_id: str) -> None:
+def _check_upstash(client_id: str, tier: str) -> None:
+    limit, cap = _limits(tier)
     today = time.strftime("%Y-%m-%d")
     bucket = int(time.time() // max(HOUR_SECONDS, 1))
-    day_key = f"crm-hygiene:day:{today}"
-    hour_key = f"crm-hygiene:hour:{_safe_id(client_id)}:{bucket}"
+    prefix = "crm-hygiene" if tier != "byok" else "crm-hygiene:byok"
+    day_key = f"{prefix}:day:{today}"
+    hour_key = f"{prefix}:hour:{_safe_id(client_id)}:{bucket}"
     day_count, _, hour_count, _ = _upstash_pipeline([
         ["INCR", day_key],
         ["EXPIRE", day_key, "172800"],
         ["INCR", hour_key],
         ["EXPIRE", hour_key, str(max(HOUR_SECONDS * 2, 7200))],
     ])
-    if int(day_count) > DEMO_DAILY_CAP:
-        raise RateLimited(3600, "daily")
-    if int(hour_count) > DEMO_RATE_PER_HOUR:
-        raise RateLimited(HOUR_SECONDS, "hourly")
+    if int(day_count) > cap:
+        raise RateLimited(3600, "daily", cap)
+    if int(hour_count) > limit:
+        raise RateLimited(HOUR_SECONDS, "hourly", limit)
 
 
-def _check_memory(client_id: str) -> None:
+def _check_memory(client_id: str, tier: str) -> None:
+    limit, cap = _limits(tier)
     now = time.time()
     today = time.strftime("%Y-%m-%d")
     with _lock:
         if today != _day_stamp[0]:
             _day_stamp[0] = today
-            _daily_count[0] = 0
+            _daily_count["owner"] = 0
+            _daily_count["byok"] = 0
             _ip_hits.clear()
 
-        if _daily_count[0] >= DEMO_DAILY_CAP:
-            raise RateLimited(3600, "daily")
+        if _daily_count[tier] >= cap:
+            raise RateLimited(3600, "daily", cap)
 
-        window = _ip_hits[client_id]
+        window = _ip_hits[(tier, client_id)]
         while window and now - window[0] >= HOUR_SECONDS:
             window.popleft()
-        if len(window) >= DEMO_RATE_PER_HOUR:
+        if len(window) >= limit:
             retry = int(HOUR_SECONDS - (now - window[0])) + 1
-            raise RateLimited(max(retry, 1), "hourly")
+            raise RateLimited(max(retry, 1), "hourly", limit)
 
         window.append(now)
-        _daily_count[0] += 1
+        _daily_count[tier] += 1
 
 
-def check(client_id: str) -> None:
-    """Raise RateLimited if this caller is over the hourly or daily ceiling."""
+def check(client_id: str, tier: str = "owner") -> None:
+    """Raise RateLimited if this caller is over the hourly or daily ceiling.
+
+    `tier` is "owner" for a demo access key, or "byok" when the request does
+    not use the owner's HubSpot token. Unknown values use the owner caps.
+    """
+    if tier not in {"owner", "byok"}:
+        tier = "owner"
     if _upstash_configured():
         try:
-            _check_upstash(client_id)
+            _check_upstash(client_id, tier)
             return
         except RateLimited:
             raise
@@ -156,7 +182,7 @@ def check(client_id: str) -> None:
             # Do not log the exception text. HTTP errors can echo the request.
             log.warning("Upstash rate limit failed (%s); using in-memory counters",
                         type(exc).__name__)
-    _check_memory(client_id)
+    _check_memory(client_id, tier)
 
 
 def client_id_from(request) -> str:
