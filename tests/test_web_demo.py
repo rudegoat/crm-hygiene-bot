@@ -132,6 +132,7 @@ def test_page_is_the_shared_product_shell():
     assert 'preload="metadata"' in html
     assert "playsinline" in html
     assert 'src="/walkthrough.mp4"' in html
+    assert 'poster="/walkthrough-poster.png"' in html
     assert "#4F46E5" in html
     assert "#FAFAFA" in html
     assert "Inter" in html
@@ -162,20 +163,20 @@ def test_sample_endpoint_needs_no_key(monkeypatch):
     assert body["findings"] == body["normalized"] + body["merged"] + body["skipped_missing"]
 
 
-def test_walkthrough_is_absent_until_the_file_is_added():
+def test_walkthrough_files_are_served():
     client = TestClient(create_app())
-    assert client.head("/walkthrough.mp4").status_code == 404
-    assert client.head("/walkthrough-poster.png").status_code == 404
-    path = config.ROOT / "static" / "walkthrough.mp4"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"\x00\x00\x00\x18ftypmp42")
-    try:
-        assert client.head("/walkthrough.mp4").status_code == 200
-        body = client.get("/walkthrough.mp4")
-        assert body.status_code == 200
-        assert body.headers["content-type"].startswith("video/mp4")
-    finally:
-        path.unlink(missing_ok=True)
+    video_path = config.ROOT / "static" / "walkthrough.mp4"
+    poster_path = config.ROOT / "static" / "walkthrough-poster.png"
+    video = client.get("/walkthrough.mp4")
+    assert video.status_code == 200
+    assert video.headers["content-type"].startswith("video/mp4")
+    assert video.content == video_path.read_bytes()
+    poster = client.get("/walkthrough-poster.png")
+    assert poster.status_code == 200
+    assert poster.headers["content-type"].startswith("image/png")
+    assert poster.content == poster_path.read_bytes()
+    assert client.head("/walkthrough.mp4").status_code == 200
+    assert client.head("/walkthrough-poster.png").status_code == 200
 
 
 def test_run_rejects_oversized_body(monkeypatch):
